@@ -4,5 +4,8 @@
   "description": "Shows Hebrew and Arabic agent replies right-to-left in Paseo.",
   "requirements": {
     "paseo": ">=0.22.2"
-  }
+  },
+  "media": [
+    "assets/screenshot.png"
+  ]
 }

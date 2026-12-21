@@ -2,6 +2,8 @@
 
 A [Paseo](https://paseo.sh) plugin that shows Hebrew and Arabic agent replies right-to-left.
 
+![A Hebrew agent reply in Paseo, right-to-left, with lists, a table, a code block and a quote](assets/screenshot.png)
+
 Without it, replies written in a right-to-left language are aligned to the left on desktop and web,
 with list markers and punctuation on the wrong side.
 
