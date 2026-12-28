@@ -1,7 +1,7 @@
 {
   "id": "rtl-text",
   "name": "RTL text",
-  "description": "Shows Hebrew and Arabic agent replies right-to-left in Paseo.",
+  "description": "Shows Hebrew and Arabic right-to-left in Paseo's chat, in replies and in your messages.",
   "requirements": {
     "paseo": ">=0.22.2"
   },

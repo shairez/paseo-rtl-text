@@ -1,8 +1,8 @@
 {
   "name": "paseo-rtl-text",
   "private": true,
-  "version": "0.1.0",
-  "description": "Shows Hebrew and Arabic agent replies right-to-left in Paseo.",
+  "version": "0.2.0",
+  "description": "Shows Hebrew and Arabic right-to-left in Paseo's chat, in replies and in your messages.",
   "license": "MIT",
   "author": "shairez",
   "repository": {
