@@ -42,9 +42,13 @@ On desktop and web, Paseo's own rows stay in place. A small stylesheet sets the 
 paragraphs, and the plugin marks the ones that the browser would get wrong, because a browser goes
 by the first letter only.
 
-Nothing watches the page. A text that appears reports it once, through the start of an empty CSS
+Nothing watches the whole page. A text that appears reports it once, through the start of an empty CSS
 animation. A [timeline transformer](https://paseo.sh/docs/reference/plugins) tells when
 right-to-left text arrives or grows, and the plugin follows it only until it stops growing.
+
+Marking your own message cuts Paseo's text nodes. From Paseo 0.22.5 a file or a command in a message can
+become a pill after that, so the messages that were cut (and only those) are watched for a change of their
+own: the cuts are then undone and the message is marked again before the browser paints.
 
 The iOS and Android apps have no stylesheet. There, a reply that is mostly right-to-left is drawn
 with Paseo's own `Markdown` component inside a right-to-left container.

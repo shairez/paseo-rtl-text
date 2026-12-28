@@ -8,9 +8,11 @@ interface DomNode {
   parentNode: DomNode | null;
   childNodes: ArrayLike<DomNode>;
   insertBefore(node: DomNode, before: DomNode | null): void;
+  removeChild(node: DomNode): void;
   appendChild(node: DomNode): void;
 }
 interface DomText extends DomNode {
+  data: string;
   splitText(offset: number): DomText;
 }
 interface DomElement extends DomNode {
@@ -25,6 +27,11 @@ interface DomElement extends DomNode {
   removeAttribute(name: string): void;
   remove(): void;
 }
+declare const MutationObserver: new (callback: (records: { type: string; target: DomNode }[]) => void) => {
+  observe(target: DomNode, options: { childList: true; characterData: true; subtree: true }): void;
+  disconnect(): void;
+  takeRecords(): unknown[];
+};
 type AnimationListener = (event: { animationName: string; target: unknown }) => void;
 declare const document: {
   createElement(tag: string): DomElement;
@@ -76,6 +83,36 @@ ${REPLY} table[${DIR}="rtl"] :is(td, th):not([style*="center"]) { text-align: ri
 ${REPLY} [${DIR}] :is(pre, [data-paseo-markdown-tag="pre"]) { direction: ltr; unicode-bidi: isolate; text-align: left; }
 `;
 
+/** What marking did to one text: the nodes it added, and Paseo's own text nodes with the words they had and have. */
+interface Cuts {
+  added: DomNode[];
+  own: Map<DomText, { whole: string; left: string }>;
+  children: number;
+}
+/** The messages whose own text nodes were cut. Paseo (React) still holds those nodes and may write to them. */
+const cuts = new WeakMap<DomNode, Cuts>();
+
+let watcher: InstanceType<typeof MutationObserver> | undefined;
+
+/**
+ * From Paseo 0.22.5 a message is built from several pieces, and a command or a file in it can become a pill after it was
+ * marked: React then rewrites its own piece, and the words cut off it would stay behind, doubled. So when a cut message
+ * changes, the cuts are undone and it is marked again, before the browser paints.
+ */
+function repair(root: DomElement, written: Set<DomNode>): void {
+  const cut = cuts.get(root);
+  // While Chat Polish draws the message, its nodes are set aside as they are and come back the same way.
+  if (!cut || root.querySelector("[data-cp-md-part]")) return;
+  // The words alone can't tell: React's new text can be exactly what a cut had left.
+  const own = [...cut.own].map(([node, { whole, left }]) => ({ node, whole, theirs: written.has(node) || node.data !== left }));
+  if (own.every(({ node, theirs }) => !theirs && node.parentNode) && cut.added.every((node) => node.parentNode) && root.childNodes.length === cut.children) return;
+  for (const node of cut.added) node.parentNode?.removeChild(node);
+  for (const { node, whole, theirs } of own) if (!theirs) node.data = whole;
+  cuts.delete(root);
+  markLines(root);
+  watcher?.takeRecords();
+}
+
 interface Piece {
   /** The node itself, or for code and other elements drawn as one thing, that element. */
   node: DomNode;
@@ -91,7 +128,7 @@ function piecesOf(root: DomElement): { pieces: Piece[]; text: string } {
     for (const node of Array.from(parent.childNodes)) {
       const own = node.textContent ?? "";
       const isText = node.nodeType === 3;
-      if (!isText && (node as DomElement).matches("span:not([data-cp-ref])")) {
+      if (!isText && (node as DomElement).matches("span:not([data-cp-ref], [data-token-source])")) {
         visit(node);
         continue;
       }
@@ -111,25 +148,34 @@ function piecesOf(root: DomElement): { pieces: Piece[]; text: string } {
 function markLines(root: DomElement): void {
   if (!hasRtl(root.textContent ?? "") || root.querySelector(`[${LINE}], [${TOKEN}]`)) return;
   const { pieces, text } = piecesOf(root);
+  const cut: Cuts = { added: [], own: new Map(), children: 0 };
+  const split = (node: DomText, offset: number) => {
+    if (!cut.added.includes(node) && !cut.own.has(node)) cut.own.set(node, { whole: node.data, left: "" });
+    const rest = node.splitText(offset);
+    cut.added.push(rest);
+    return rest;
+  };
   const insert = (offset: number, element: DomElement) => {
     const piece = pieces.find((p) => p.start <= offset && offset < p.end);
     if (!piece) return;
-    const before = offset === piece.start ? piece.node : piece.text ? (piece.node as DomText).splitText(offset - piece.start) : null;
+    const before = offset === piece.start ? piece.node : piece.text ? split(piece.node as DomText, offset - piece.start) : null;
     if (!before) return;
     if (offset > piece.start) piece.end = offset;
     before.parentNode?.insertBefore(element, before);
+    cut.added.push(element);
   };
   const isolate = (start: number, end: number) => {
     const piece = pieces.find((p) => p.text && p.start <= start && end <= p.end);
     if (!piece) return;
     const node = piece.node as DomText;
-    if (end < piece.end) node.splitText(end - piece.start);
-    const token = node.splitText(start - piece.start);
+    if (end < piece.end) split(node, end - piece.start);
+    const token = split(node, start - piece.start);
     piece.end = start;
     const span = document.createElement("span");
     span.setAttribute(TOKEN, "");
     token.parentNode?.insertBefore(span, token);
     span.appendChild(token);
+    cut.added.push(span);
     // Nothing is left of the piece: the line's mark goes before the token.
     if (start === piece.start) {
       piece.node = span;
@@ -158,6 +204,13 @@ function markLines(root: DomElement): void {
     }
     end = start - 1;
   }
+  if (cut.added.length === 0 || !root.matches(YOURS)) return;
+  for (const [node, words] of cut.own) words.left = node.data;
+  cut.children = root.childNodes.length;
+  cuts.set(root, cut);
+  watcher?.observe(root, { childList: true, characterData: true, subtree: true });
+  // Our own cuts are no change of Paseo's: they must not start a repair, which would cut again, for ever.
+  watcher?.takeRecords();
 }
 
 function markYours(root: DomElement): void {
@@ -208,7 +261,8 @@ export interface RtlMarks {
 
 /**
  * Web and desktop: Paseo's own rows stay, only the direction of their paragraphs is set. Nothing watches the page: a text
- * that appears says so once through the start of an empty animation, and a text that grows is followed only while it does.
+ * that appears says so once through the start of an empty animation, a text that grows is followed only while it does, and
+ * only the messages that were cut are watched for a change of their own.
  */
 export function installRtlMarks(): RtlMarks {
   if (Platform.OS !== "web") return { follow() {}, remove() {} };
@@ -221,6 +275,11 @@ export function installRtlMarks(): RtlMarks {
     if (element.matches(REPLY)) markReply(element);
     else markYours(element.closest(YOURS) ?? element);
   };
+  watcher = new MutationObserver((records) => {
+    const changed = new Set(records.map(({ target }) => (target.nodeType === 1 ? (target as DomElement) : (target.parentNode as DomElement | null))?.closest(YOURS)));
+    const written = new Set(records.filter(({ type }) => type === "characterData").map(({ target }) => target));
+    for (const root of changed) if (root) repair(root, written);
+  });
   document.addEventListener("animationstart", onSeen);
   let timer: number | undefined;
   let quiet = 0;
@@ -239,6 +298,8 @@ export function installRtlMarks(): RtlMarks {
     remove() {
       if (timer !== undefined) clearTimeout(timer);
       document.removeEventListener("animationstart", onSeen);
+      watcher?.disconnect();
+      watcher = undefined;
       style.remove();
     },
   };
