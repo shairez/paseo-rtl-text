@@ -64,9 +64,11 @@ const BLOCKS = [...PARAGRAPHS, "li > span", "ul", "ol", "blockquote", "table"].j
 // Paseo's own spacing (list markers, the quote's bar) follows the direction by itself. Default table columns are pinned
 // to the left inline, hence !important; centered ones are kept. A quote's bar and its Copy button change sides together;
 // :not(#id) only makes the rule stronger than another plugin's fixed left padding.
+// Off while Chat Polish draws a message, so that it starts anew, and the message is marked, when Paseo's own text comes back.
 const CSS = `
 @keyframes ${SEEN} { to { --rtl-text-seen: 1; } }
 ${YOURS}, ${YOURS} ${YOURS_PART}, ${REPLY} { animation: ${SEEN} 1ms; }
+${YOURS}[data-cp-md] { animation: none; }
 ${YOURS}, ${YOURS} ${YOURS_PART}, ${PARAGRAPHS.map((tag) => `${REPLY} ${tag}`).join(", ")} { unicode-bidi: plaintext; text-align: start; }
 [${LINE}="rtl"]::before { content: "\\200F"; }
 [${LINE}="ltr"]::before { content: "\\200E"; }
